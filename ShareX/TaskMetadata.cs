@@ -34,6 +34,7 @@ namespace ShareX
         private const int WindowInfoMaxLength = 255;
 
         public Bitmap Image { get; set; }
+        public bool ImageAlreadyCopiedToClipboard { get; set; }
 
         private string windowTitle;
 

@@ -34,6 +34,7 @@ namespace ShareX.ScreenCaptureLib
         public int ScrollAmount { get; set; } = 2;
         public bool AutoIgnoreBottomEdge { get; set; } = true;
         public bool AutoUpload { get; set; } = false;
+        public bool AutoCopyAndClose { get; set; } = true;
         public bool ShowRegion { get; set; } = true;
     }
 }

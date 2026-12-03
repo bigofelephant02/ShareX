@@ -95,14 +95,14 @@ namespace ShareX.ScreenCaptureLib
 
                 ScrollingCaptureRegionWindow regionWindow = null;
 
-                if (Options.ShowRegion)
-                {
-                    regionWindow = new ScrollingCaptureRegionWindow(selectedRectangle);
-                    regionWindow.Show();
-                }
-
                 try
                 {
+                    if (Options.ShowRegion)
+                    {
+                        regionWindow = new ScrollingCaptureRegionWindow(selectedRectangle);
+                        regionWindow.Show();
+                    }
+
                     selectedWindow.Activate();
 
                     await Task.Delay(Options.StartDelay);
@@ -123,6 +123,13 @@ namespace ShareX.ScreenCaptureLib
                     while (!stopRequested)
                     {
                         lastScreenshot = screenshot.CaptureRectangle(selectedRectangle);
+
+                        // 截图失败时已有拼接图也不算成功，保留给用户检查。
+                        if (lastScreenshot == null || lastScreenshot.Width <= 0 || lastScreenshot.Height <= 0)
+                        {
+                            status = Result == null ? ScrollingCaptureStatus.Failed : ScrollingCaptureStatus.PartiallySuccessful;
+                            break;
+                        }
 
                         if (CompareLastTwoImages())
                         {
@@ -153,36 +160,25 @@ namespace ShareX.ScreenCaptureLib
 
                         Stopwatch timer = Stopwatch.StartNew();
 
-                        if (lastScreenshot != null)
-                        {
-                            Bitmap newResult = await CombineImagesAsync(Result, lastScreenshot);
+                        Bitmap newResult = await CombineImagesAsync(Result, lastScreenshot);
 
-                            if (newResult != null)
-                            {
-                                Result?.Dispose();
-                                Result = newResult;
-                            }
-                            else
-                            {
-                                break;
-                            }
+                        if (newResult == null)
+                        {
+                            status = ScrollingCaptureStatus.Failed;
+                            break;
                         }
+
+                        Result?.Dispose();
+                        Result = newResult;
 
                         if (stopRequested)
                         {
                             break;
                         }
 
-                        if (lastScreenshot != null)
-                        {
-                            if (previousScreenshot != null)
-                            {
-                                previousScreenshot.Dispose();
-                            }
-
-                            previousScreenshot = lastScreenshot;
-                            lastScreenshot = null;
-                        }
+                        previousScreenshot?.Dispose();
+                        previousScreenshot = lastScreenshot;
+                        lastScreenshot = null;
 
                         int delay = Options.ScrollDelay - (int)timer.ElapsedMilliseconds;
 
@@ -194,10 +190,9 @@ namespace ShareX.ScreenCaptureLib
                 }
                 finally
                 {
-                    regionWindow?.Close();
-
                     Reset(true);
                     IsCapturing = false;
+                    regionWindow?.Close();
                 }
             }
 

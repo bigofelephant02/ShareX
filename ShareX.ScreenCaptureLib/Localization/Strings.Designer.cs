@@ -278,6 +278,15 @@ namespace ShareX.ScreenCaptureLib.Localization {
         public static string ScrollingCaptureWindow_Automatically_upload_save {
             get { return ResourceManager.GetString("ScrollingCaptureWindow_Automatically_upload_save", resourceCulture); }
         }
+        public static string ScrollingCaptureWindow_Auto_copy_and_close {
+            get { return ResourceManager.GetString("ScrollingCaptureWindow_Auto_copy_and_close", resourceCulture); }
+        }
+        public static string ScrollingCaptureWindow_Copy_failed {
+            get { return ResourceManager.GetString("ScrollingCaptureWindow_Copy_failed", resourceCulture); }
+        }
+        public static string ScrollingCaptureWindow_Copied {
+            get { return ResourceManager.GetString("ScrollingCaptureWindow_Copied", resourceCulture); }
+        }
         public static string ScrollingCaptureWindow_Cancel {
             get { return ResourceManager.GetString("ScrollingCaptureWindow_Cancel", resourceCulture); }
         }

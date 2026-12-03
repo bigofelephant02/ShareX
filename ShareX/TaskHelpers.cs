@@ -887,9 +887,17 @@ namespace ShareX
             if (taskSettings == null) taskSettings = TaskSettings.GetDefaultTaskSettings();
 
             await ScrollingCaptureWindowIntegration.StartStopAsync(taskSettings.CaptureSettingsReference.ScrollingCaptureOptions,
-                img => UploadManager.RunImageTask(img, taskSettings),
+                (image, alreadyCopied) => UploadManager.RunImageTask(new TaskMetadata(image)
+                {
+                    ImageAlreadyCopiedToClipboard = alreadyCopied
+                }, taskSettings),
                 () => PlayNotificationSoundAsync(NotificationSound.ActionCompleted, taskSettings),
-                taskSettings.CaptureSettingsReference.RegionCaptureOptions);
+                taskSettings.CaptureSettingsReference.RegionCaptureOptions,
+                () =>
+                {
+                    SettingManager.SaveApplicationConfigAsync();
+                    SettingManager.SaveHotkeysConfigAsync();
+                });
         }
 
         public static void OpenAutoCapture(TaskSettings taskSettings = null)

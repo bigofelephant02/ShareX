@@ -1,0 +1,110 @@
+name: Build custom Windows portable
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout selected ref
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Verify and record source
+        run: |
+          $commit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $commit -ne $env:GITHUB_SHA) {
+            throw "Unexpected checkout: $commit (expected $env:GITHUB_SHA)"
+          }
+          if ($env:GITHUB_REF -ne 'refs/heads/custom/22.5.0-pin-esc-scroll-copy') {
+            throw 'Select custom/22.5.0-pin-esc-scroll-copy as the workflow ref.'
+          }
+          Write-Host "Build commit: $commit"
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Restore win-x64 dependencies
+        run: dotnet restore ShareX.sln --runtime win-x64 -p:Configuration=Release -p:Platform=x64 -p:SelfContained=true
+
+      - name: Build Release x64
+        run: dotnet build ShareX.sln --no-restore --configuration Release -p:Platform=x64 --self-contained true /m
+
+      - name: Publish self-contained ShareX
+        run: dotnet publish ShareX/ShareX.csproj --no-build --configuration Release -p:Platform=x64 --self-contained true -o ShareX/bin/Release/win-x64
+
+      - name: Add official build's FFmpeg variant
+        run: |
+          $archivePath = Join-Path $env:RUNNER_TEMP 'sharex-ffmpeg.zip'
+          $extractPath = Join-Path $env:RUNNER_TEMP 'sharex-ffmpeg'
+          $downloadUrl = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-26-12-56/ffmpeg-n9.0.2-982-g836df4e858-win64-gpl-9.0.zip'
+          Invoke-WebRequest -Uri $downloadUrl -OutFile $archivePath
+          $expectedHash = '27996edde8b2d2a51239bad22251bfdfd44db143b54af804c2031fc780836f50'
+          if ((Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash -ne $expectedHash) {
+            throw 'The FFmpeg archive SHA-256 does not match the published digest.'
+          }
+          Expand-Archive -LiteralPath $archivePath -DestinationPath $extractPath
+          $ffmpeg = Get-ChildItem -LiteralPath $extractPath -Filter 'ffmpeg.exe' -Recurse -File | Select-Object -First 1
+          if ($null -eq $ffmpeg) { throw 'ffmpeg.exe was not found in the official build dependency.' }
+          Copy-Item -LiteralPath $ffmpeg.FullName -Destination 'ShareX/bin/Release/win-x64/ffmpeg.exe'
+
+      - name: Package and verify portable ZIP
+        run: |
+          & './ShareX.Setup/bin/Release/win-x64/ShareX.Setup.exe' -silent -job CreatePortable -platform x64
+          if ($LASTEXITCODE -ne 0) { throw "ShareX.Setup failed: $LASTEXITCODE" }
+          $zipName = 'ShareX-22.5.0-custom-x64-portable.zip'
+          $zipPath = Join-Path 'Output' $zipName
+          Rename-Item -LiteralPath 'Output/ShareX-22.5.0-portable-x64.zip' -NewName $zipName
+
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $zipPath).Path)
+          try {
+            $entries = foreach ($entry in $archive.Entries) { $entry.FullName.Replace('\', '/') }
+            $required = @(
+              'ShareX.exe', 'ShareX.dll', 'ShareX.deps.json', 'ShareX.runtimeconfig.json',
+              'Portable', 'coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll', 'System.Private.CoreLib.dll',
+              'Avalonia.Base.dll', 'libSkiaSharp.dll', 'ShareX_NativeMessagingHost.exe',
+              'Languages/zh-CN/ShareX.resources.dll', 'Languages/zh-CN/ShareX.ScreenCaptureLib.resources.dll',
+              'ShareX_File_Icon.ico', 'ffmpeg.exe'
+            )
+            foreach ($name in $required) {
+              if ($name -notin $entries) { throw "Missing ZIP entry: $name" }
+            }
+            if (-not ($entries -like 'Models/*.onnx') -or -not ($entries -like 'Licenses/*.txt')) {
+              throw 'Models or license files are missing.'
+            }
+            $entry = $archive.Entries | Where-Object { $_.FullName -eq 'ShareX.exe' }
+            $stream = $entry.Open()
+            try {
+              $reader = [System.IO.BinaryReader]::new($stream)
+              $header = $reader.ReadBytes(64)
+              $peOffset = [BitConverter]::ToInt32($header, 60)
+              $reader.ReadBytes($peOffset - 64) | Out-Null
+              if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) {
+                throw 'ShareX.exe is not a Windows x64 PE executable.'
+              }
+            } finally { $stream.Dispose() }
+          } finally { $archive.Dispose() }
+
+          $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "SHA-256: $hash  $zipName"
+          "$hash  $zipName" | Set-Content -LiteralPath 'Output/SHA256SUMS.txt' -Encoding ascii
+          (git rev-parse HEAD) | Set-Content -LiteralPath 'Output/BUILD-COMMIT.txt' -Encoding ascii
+
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ShareX-22.5.0-custom-x64-portable
+          path: |
+            Output/ShareX-22.5.0-custom-x64-portable.zip
+            Output/SHA256SUMS.txt
+            Output/BUILD-COMMIT.txt
+          if-no-files-found: error
+          compression-level: 0

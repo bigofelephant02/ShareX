@@ -46,8 +46,9 @@ public partial class ScrollingCaptureWindow : Window
     private static readonly Cursor PanCursor = new(StandardCursorType.SizeAll);
 
     private readonly ScrollingCaptureService _service;
-    private readonly Action<DrawingBitmap>? _uploadRequested;
+    private readonly Action<DrawingBitmap, bool>? _uploadRequested;
     private readonly Action? _playNotificationSound;
+    private readonly Action? _saveOptions;
     private AvaloniaBitmap? _previewBitmap;
     private bool _captureOperation;
     private bool _closeRequested;
@@ -62,13 +63,15 @@ public partial class ScrollingCaptureWindow : Window
 
     public ScrollingCaptureWindow(
         ScrollingCaptureOptions options,
-        Action<DrawingBitmap>? uploadRequested,
+        Action<DrawingBitmap, bool>? uploadRequested,
         Action? playNotificationSound,
-        RegionCaptureOptions? regionCaptureOptions)
+        RegionCaptureOptions? regionCaptureOptions,
+        Action? saveOptions = null)
     {
         _service = new ScrollingCaptureService(options, regionCaptureOptions);
         _uploadRequested = uploadRequested;
         _playNotificationSound = playNotificationSound;
+        _saveOptions = saveOptions;
 
         InitializeComponent();
         RequestedThemeVariant = ThemeManager.GetCurrentTheme();
@@ -113,7 +116,7 @@ public partial class ScrollingCaptureWindow : Window
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (_service.IsCapturing)
+        if (_captureOperation)
         {
             _closeRequested = true;
             _service.StopCapture();
@@ -130,6 +133,7 @@ public partial class ScrollingCaptureWindow : Window
     private async Task SelectWindowAsync()
     {
         _captureOperation = true;
+        bool closeAfterCapture = false;
         OptionsOverlay.IsVisible = false;
         WindowState = Avalonia.Controls.WindowState.Minimized;
 
@@ -137,9 +141,14 @@ public partial class ScrollingCaptureWindow : Window
         {
             await Task.Delay(250);
 
-            if (await _service.SelectWindowAsync())
+            bool selected = await _service.SelectWindowAsync();
+            if (_closeRequested)
             {
-                await CaptureSelectedWindowAsync();
+                closeAfterCapture = true;
+            }
+            else if (selected)
+            {
+                closeAfterCapture = await CaptureSelectedWindowAsync();
             }
             else
             {
@@ -150,18 +159,24 @@ public partial class ScrollingCaptureWindow : Window
         catch (Exception ex)
         {
             DebugHelper.WriteException(ex);
-            StatusText.Text = ex.Message;
             SetStatus(ScrollingCaptureStatus.Failed);
+            StatusText.Text = ex.Message;
             RestoreAndActivate();
             ex.ShowError();
         }
         finally
         {
             _captureOperation = false;
+            _closeRequested = false;
+        }
+
+        if (closeAfterCapture)
+        {
+            Close();
         }
     }
 
-    private async Task CaptureSelectedWindowAsync()
+    private async Task<bool> CaptureSelectedWindowAsync()
     {
         SetCaptureControlsEnabled(false);
         ResultSizeText.Text = string.Empty;
@@ -170,35 +185,52 @@ public partial class ScrollingCaptureWindow : Window
         StatusIcon.Icon = AppIcons.Loading;
         StatusIcon.Foreground = Brushes.DodgerBlue;
 
+        bool autoCopyAndClose = _service.Options.AutoCopyAndClose;
         try
         {
             ScrollingCaptureStatus status = await _service.StartCaptureAsync();
             SetStatus(status);
             _playNotificationSound?.Invoke();
+
+            if (autoCopyAndClose && status == ScrollingCaptureStatus.Successful && _service.Result is { } result)
+            {
+                // 后台编码使用独立副本；等待剪贴板写入期间，原图仍可用于失败后的预览。
+                using DrawingBitmap? clipboardImage = result.Copy();
+                if (clipboardImage != null && await Task.Run(() => ClipboardHelpers.CopyImage(clipboardImage)))
+                {
+                    // 自动上传 / 保存仍只由原有选项控制，不用它来实现复制。
+                    if (_service.Options.AutoUpload)
+                    {
+                        UploadResult(alreadyCopied: true);
+                    }
+
+                    return true;
+                }
+
+                ShowCopyFailure();
+            }
         }
         catch (Exception ex)
         {
             DebugHelper.WriteException(ex);
-            StatusText.Text = ex.Message;
             SetStatus(ScrollingCaptureStatus.Failed);
+            StatusText.Text = ex.Message;
             ex.ShowError();
         }
         finally
         {
             SetCaptureControlsEnabled(true);
-            LoadImage(_service.Result);
-            RestoreAndActivate();
         }
 
-        if (_service.Options.AutoUpload)
+        RestoreAndActivate();
+        LoadImage(_service.Result);
+
+        if (!autoCopyAndClose && _service.Options.AutoUpload)
         {
             UploadResult();
         }
 
-        if (_closeRequested)
-        {
-            Close();
-        }
+        return !autoCopyAndClose && _closeRequested;
     }
 
     private void SetCaptureControlsEnabled(bool enabled)
@@ -275,27 +307,51 @@ public partial class ScrollingCaptureWindow : Window
         Activate();
     }
 
-    private void UploadResult()
+    private void UploadResult(bool alreadyCopied = false)
     {
-        if (_service.Result != null)
+        if (_uploadRequested != null && _service.Result is { } result)
         {
-            _uploadRequested?.Invoke((DrawingBitmap)_service.Result.Copy());
+            DrawingBitmap copy = result.Copy() ?? throw new InvalidOperationException(Localization.Strings.ScrollingCaptureWindow_Capture_failed);
+            try
+            {
+                // 任务接管副本，关闭窗口仍可立即释放原图。
+                _uploadRequested(copy, alreadyCopied);
+            }
+            catch
+            {
+                copy.Dispose();
+                throw;
+            }
         }
     }
 
-    private void CopyResult()
+    private void ShowCopyFailure()
     {
-        if (_service.Result != null)
-        {
-            ClipboardHelpers.CopyImage(_service.Result);
-        }
+        StatusIcon.Icon = AppIcons.Warning;
+        StatusIcon.Foreground = Brushes.Goldenrod;
+        StatusText.Text = Localization.Strings.ScrollingCaptureWindow_Copy_failed;
     }
 
     private async void OnCaptureClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await StartStopAsync();
 
     private void OnUploadClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => UploadResult();
 
-    private void OnCopyClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => CopyResult();
+    private void OnCopyClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_service.Result is { } result)
+        {
+            if (ClipboardHelpers.CopyImage(result))
+            {
+                StatusIcon.Icon = AppIcons.CircleCheck;
+                StatusIcon.Foreground = Brushes.MediumSeaGreen;
+                StatusText.Text = Localization.Strings.ScrollingCaptureWindow_Copied;
+            }
+            else
+            {
+                ShowCopyFailure();
+            }
+        }
+    }
 
     private void OnHelpClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => URLHelpers.OpenURL(Links.DocsScrollingScreenshot);
 
@@ -319,9 +375,11 @@ public partial class ScrollingCaptureWindow : Window
         options.ScrollMethod = (ScrollMethod)Math.Max(0, ScrollMethodInput.SelectedIndex);
         options.ScrollAmount = Value(ScrollAmountInput);
         options.AutoUpload = AutoUploadInput.IsChecked == true;
+        options.AutoCopyAndClose = AutoCopyAndCloseInput.IsChecked == true;
         options.ShowRegion = ShowRegionInput.IsChecked == true;
         options.AutoIgnoreBottomEdge = AutoIgnoreBottomEdgeInput.IsChecked == true;
         OptionsOverlay.IsVisible = false;
+        _saveOptions?.Invoke();
     }
 
     private void LoadOptions()
@@ -333,6 +391,7 @@ public partial class ScrollingCaptureWindow : Window
         ScrollMethodInput.SelectedIndex = (int)options.ScrollMethod;
         ScrollAmountInput.Value = options.ScrollAmount;
         AutoUploadInput.IsChecked = options.AutoUpload;
+        AutoCopyAndCloseInput.IsChecked = options.AutoCopyAndClose;
         ShowRegionInput.IsChecked = options.ShowRegion;
         AutoIgnoreBottomEdgeInput.IsChecked = options.AutoIgnoreBottomEdge;
         UpdateScrollAmountVisibility();

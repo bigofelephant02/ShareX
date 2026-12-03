@@ -45,6 +45,8 @@ public static class PinToScreenManager
             Windows.Add(window);
             window.Closed += (_, _) => Windows.Remove(window);
             window.Show();
+            window.Activate();
+            window.Focus();
         });
     }
 

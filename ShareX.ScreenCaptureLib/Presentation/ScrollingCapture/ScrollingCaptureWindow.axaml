@@ -207,6 +207,9 @@
                                 <CheckBox x:Name="AutoIgnoreBottomEdgeInput" Content="{x:Static localization:Strings.ScrollingCaptureWindow_Auto_ignore_bottom_edge}"/>
                                 <CheckBox x:Name="ShowRegionInput" Content="{x:Static localization:Strings.ScrollingCaptureWindow_Show_capture_region}"/>
                                 <CheckBox x:Name="AutoUploadInput" Content="{x:Static localization:Strings.ScrollingCaptureWindow_Automatically_upload_save}"/>
+                                <CheckBox x:Name="AutoCopyAndCloseInput">
+                                    <TextBlock Text="{x:Static localization:Strings.ScrollingCaptureWindow_Auto_copy_and_close}" TextWrapping="Wrap"/>
+                                </CheckBox>
                             </StackPanel>
 
                             <StackPanel Grid.Row="3"

@@ -39,9 +39,10 @@ public static class ScrollingCaptureWindowIntegration
 
     public static Task StartStopAsync(
         ScrollingCaptureOptions options,
-        Action<Bitmap>? uploadRequested = null,
+        Action<Bitmap, bool>? uploadRequested = null,
         Action? playNotificationSound = null,
-        RegionCaptureOptions? regionCaptureOptions = null)
+        RegionCaptureOptions? regionCaptureOptions = null,
+        Action? saveOptions = null)
     {
         AvaloniaBootstrapper.EnsureInitialized();
         TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -52,7 +53,7 @@ public static class ScrollingCaptureWindowIntegration
             {
                 if (_window == null)
                 {
-                    _window = new ScrollingCaptureWindow(options, uploadRequested, playNotificationSound, regionCaptureOptions);
+                    _window = new ScrollingCaptureWindow(options, uploadRequested, playNotificationSound, regionCaptureOptions, saveOptions);
                     _window.Closed += (_, _) => _window = null;
                     _window.Show();
                 }

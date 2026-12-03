@@ -506,6 +506,15 @@
   <data name="ScrollingCaptureWindow_Automatically_upload_save" xml:space="preserve">
     <value>Automatically upload / save</value>
   </data>
+  <data name="ScrollingCaptureWindow_Auto_copy_and_close" xml:space="preserve">
+    <value>Copy successful scrolling captures to the clipboard and close the results window</value>
+  </data>
+  <data name="ScrollingCaptureWindow_Copy_failed" xml:space="preserve">
+    <value>Could not copy the image. Use Copy to retry.</value>
+  </data>
+  <data name="ScrollingCaptureWindow_Copied" xml:space="preserve">
+    <value>Image copied to the clipboard.</value>
+  </data>
   <data name="ScrollingCaptureWindow_Cancel" xml:space="preserve">
     <value>Cancel</value>
   </data>

@@ -26,6 +26,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -84,6 +85,8 @@ public partial class PinToScreenWindow : Window
         Opened += OnOpened;
         Closed += (_, _) => _bitmap.Dispose();
         ScalingChanged += OnScalingChanged;
+        // 工具栏按钮获得焦点时，Esc 仍由当前贴图窗口优先处理。
+        AddHandler(KeyDownEvent, OnEscapeKeyDown, RoutingStrategies.Tunnel);
         ApplyOptions(resize: false);
         UpdateCursor();
     }
@@ -265,6 +268,8 @@ public partial class PinToScreenWindow : Window
         PointerPoint point = e.GetCurrentPoint(this);
         if (point.Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed)
         {
+            Focus();
+
             if (e.ClickCount > 1)
             {
                 ToggleMinimized();
@@ -319,6 +324,15 @@ public partial class PinToScreenWindow : Window
             ChangeScale(direction * Math.Max(1, Options.ScaleStep));
         }
         e.Handled = true;
+    }
+
+    private void OnEscapeKeyDown(object? sender, KeyEventArgs args)
+    {
+        if (args.Key == Key.Escape && args.KeyModifiers == KeyModifiers.None)
+        {
+            args.Handled = true;
+            Close();
+        }
     }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
